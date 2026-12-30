@@ -6,11 +6,12 @@ The resources are created or updated in the region where the CloudFormation stac
 
 ## Overview
 
-The CloudFormation template `cloudformation/template.yml` creates a stack with the following resources:
+The CloudFormation template `cloudformation/template.yaml` creates a stack with the following resources:
 
-1. AWS Lambda function. The function's code is in `lambda/validate_policy.py` and is written in Python compatible with version 3.12.
+1. AWS Lambda function. The function's code is in `lambda/validate_policy.py` and is written in Python and runs on the `python3.15` Lambda runtime.
 1. Lambda function's execution role.
-1. SNS topic.
+1. SQS dead-letter queue, which keeps the events that still fail after Lambda's retries.
+1. SNS topic, encrypted with the AWS managed key for SNS (`alias/aws/sns`).
 1. SNS subscription for e-mail.
 
 ```
@@ -22,13 +23,15 @@ The CloudFormation template `cloudformation/template.yml` creates a stack with t
                                    |                 +---------------------+
 +--------------------+    +--------+--------+        |                     |
 |EventBridge         +--->+ Lambda function +------->+Access Analyzer      |
-|Rule                |    +--------+--------+        |                     |
-+--------------------+             |                 +---------------------+
-                                   |
-                                   v
-                          +--------+--------+
-                          | CloudWatch Logs |
-                          +-----------------+
+|Rule                |    +--+-----+-----+--+        |                     |
++--------------------+       |     |     |           +---------------------+
+                             |     |     |
+                +------------+     |     +--------------+
+                v                  v                    v
+       +--------+--------+ +-------+--------+ +---------+-------+
+       | CloudWatch Logs | | SNS topic      | | SQS dead-letter |
+       |                 | | (e-mail)       | | queue (failures)|
+       +-----------------+ +----------------+ +-----------------+
 ```
 
 
@@ -83,7 +86,7 @@ export CFN_STACK_NAME="validate-policy"
 Ensure the CloudFormation template is valid before use it.
 
 ```bash
-aws cloudformation validate-template --template-body file://cloudformation/template.yml
+aws cloudformation validate-template --template-body file://cloudformation/template.yaml
 ```
 
 ### 2. Create CloudFormation stack
@@ -97,7 +100,7 @@ Change the command to add the e-mail you want to receive notification. You MUST 
 aws cloudformation create-stack --stack-name "${CFN_STACK_NAME}" \
   --capabilities CAPABILITY_IAM \
   --parameters  'ParameterKey=NotificationEmail,ParameterValue=<E-MAIL>@example.com' \
-  --template-body file://cloudformation/template.yml && {
+  --template-body file://cloudformation/template.yaml && {
     ### Wait for stack to be created
     aws cloudformation wait stack-create-complete --stack-name "${CFN_STACK_NAME}"
 }
@@ -108,7 +111,7 @@ If the stack creation fails, troubleshoot by reviewing the stack events. The typ
 if you see the error below, you need to change the e-mail parameter before run the commands above!
 
 ```
-An error occurred (ValidationError) when calling the CreateStack operation: Parameter 'NotificationEmail' must match pattern ^[\w-\+]+(\.[\w]+)*@[\w-]+(\.[\w]+)*(\.[a-z]{2,})$
+An error occurred (ValidationError) when calling the CreateStack operation: Parameter 'NotificationEmail' must match pattern ^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$
 ```
 
 
@@ -130,7 +133,7 @@ aws lambda update-function-code --function-name "${FUNCTION_NAME}" --zip-file fi
 
 ### 1a. Trigger a test Lambda invocation with the AWS CLI
 
-After the stack is created, AWS resources are not created or updated until a new SNS message is received. To test the function and create or update AWS resources with the current IP ranges for the first time, do a test invocation with the AWS CLI command below:
+After the stack is created, the function runs only when one of the supported IAM events happens. To test it without changing IAM, invoke it with one of the sample CloudTrail events, using the AWS CLI command below. A sample that generates findings sends a notification to the subscribed e-mail.
 
 ```bash
 aws lambda invoke \
@@ -210,8 +213,14 @@ After the stack is created, you can customize the Lambda function's execution lo
 
 ## Security
 
-See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 ## License
 
 This library is licensed under the MIT-0 License. See the LICENSE file.
+
+## Disclaimer
+
+This is a personal project. The views and code in this repository are my own. They do not reflect the views of any current or former employer.
+
+This project is not an official product of, nor endorsed by, any employer. It is provided "as is", without warranty of any kind.

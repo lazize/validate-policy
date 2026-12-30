@@ -1,9 +1,8 @@
 """
 Validate IAM policy using Access Analyzer when customer creates policy and/or changes role.
-It is trigged by EventBridge rule.
+It is triggered by EventBridge rule.
 """
 
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
 
 
@@ -13,7 +12,7 @@ import os
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-import boto3  # type: ignore
+import boto3
 
 # Security warnings: report when the policy allows access that we consider overly permissive.
 # Errors:            report when a part of the policy is not functional.
@@ -29,7 +28,9 @@ CONST_DETAIL = 'detail'
 CONST_ERROR_CODE = 'errorCode'
 CONST_EVENT_NAME = 'eventName'
 CONST_FINDINGS = 'findings'
-CONST_NEXT_TOKEN = 'nextToken' # nosec B105
+# Bandit B105 (hardcoded password) is a false positive here: 'nextToken' is the
+# name of the Access Analyzer pagination field, not a secret.
+CONST_NEXT_TOKEN = 'nextToken'
 
 ####### Get values from environment variables  ######
 
@@ -92,7 +93,7 @@ def validate_policy(client: Any, policy_document: str, policy_type: str, resourc
                 if finding['findingType'] in CONST_FINDING_TYPE:
                     findings.append(finding)
 
-        if not CONST_NEXT_TOKEN in response:
+        if CONST_NEXT_TOKEN not in response:
             break
 
         # As there is a nextToken it needs to perform function call again
@@ -202,12 +203,17 @@ def message_put_group_policy(event: Any, context: Any, findings: list[Any]) -> t
 def message_violation(event: Any, context: Any, findings: list[Any]) -> str:
     """Add common details to violation message"""
 
+    # Calls made by an AWS service (userIdentity type AWSService, for example IAM Identity Center
+    # creating its roles) have no 'arn', only 'invokedBy'. Fall back so the notification is still sent.
+    user_identity: dict[str, Any] = event.get('userIdentity', {})
+    actor: str = user_identity.get('arn') or user_identity.get('invokedBy') or user_identity.get('type', 'unknown')
+
     message: str = ''
     message += 'Event: ' + event['eventName'] + '\n'
     message += 'Region: ' + event['awsRegion'] + '\n'
-    message += 'Actor: ' + event['userIdentity']['arn'] + '\n'
-    message += 'Source IP Address: ' + event['sourceIPAddress'] + '\n'
-    message += 'User Agent: ' + event['userAgent'] + '\n'
+    message += 'Actor: ' + actor + '\n'
+    message += 'Source IP Address: ' + event.get('sourceIPAddress', 'unknown') + '\n'
+    message += 'User Agent: ' + event.get('userAgent', 'unknown') + '\n'
 
     message += 'Findings: \n'
     for finding in findings:
@@ -341,9 +347,9 @@ def lambda_handler(event, context):
                 logging.info('Sent notification to SNS topic: %s', SNS_TOPIC_ARN)
                 logging.debug('Response: %s', response)
 
-    except Exception as error:
-        logging.exception(error)
-        raise error
+    except Exception:
+        logging.exception('Failed to validate policy or send notification')
+        raise
 
     logging.info('Function return: %s', return_value)
     logging.info('lambda_handler end')
