@@ -173,13 +173,14 @@ Alternatively, you can invoke the test event in the AWS Lambda console with samp
 An IAM Policy was updated with findings
 
 IAM ARN: arn:aws:iam::123412341234:policy/test-validate-policy 
-Policy Version: v5 
+Policy Version: v3 
 Event: CreatePolicyVersion
 Region: us-east-1
 Actor: arn:aws:sts::123412341234:assumed-role/me/leo
 Source IP Address: 11.22.33.44
 User Agent: AWS Internal
 Findings: 
+  SECURITY_WARNING: Using iam:AttachGroupPolicy, iam:AttachRolePolicy, iam:AttachUserPolicy, iam:CreatePolicyVersion, iam:PutGroupPolicy, iam:PutRolePolicy, iam:PutUserPolicy with wildcards (*) in the resource can be overly permissive because it allows changing the permissions of multiple IAM roles, users, groups, or policies, including granting administrator access. We recommend that you add the iam:PolicyARN or iam:PermissionsBoundary condition key to your statement for the actions that support them.
   SECURITY_WARNING: Using wildcards (*) in the action and the resource can be overly permissive because it allows iam:PassRole permissions on all resources. We recommend that you specify resource ARNs or add the iam:PassedToService condition key to your statement.
   WARNING: Using wildcards (*) in the action and the resource can allow creation of unintended service-linked roles because it allows iam:CreateServiceLinkedRole permissions on all resources. We recommend that you specify resource ARNs instead.
 
